@@ -15,7 +15,7 @@ import (
 	"solidmount/internal/sec"
 )
 
-const appVersion = "1.3.0"
+const appVersion = "1.3.1"
 
 func main() {
 	// Double-clicking solidmount.exe on Windows with no args launches the native GUI.

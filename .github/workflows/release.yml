@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Run unit tests
+        run: go test -v ./...
+
+      - name: Build all targets (Windows amd64/arm64 + Linux static musl/glibc amd64/arm64/armv7)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME:-v1.3.0}"
+          mkdir -p dist
+
+          # --- Windows amd64 (GUI + CLI) ---
+          STAGE="dist/solidmount-${TAG}-windows-amd64"
+          mkdir -p "$STAGE"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o "$STAGE/solidmount.exe" ./cmd/solidmount
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o "$STAGE/solidmount-cli.exe" ./cmd/solidmount-cli
+          cp README.md LICENSE "$STAGE/"
+          (cd dist && zip -r -9 "solidmount-${TAG}-windows-amd64.zip" "solidmount-${TAG}-windows-amd64")
+
+          # --- Windows arm64 (GUI + CLI) ---
+          STAGE="dist/solidmount-${TAG}-windows-arm64"
+          mkdir -p "$STAGE"
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags="-s -w -H=windowsgui" -o "$STAGE/solidmount.exe" ./cmd/solidmount
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags="-s -w" -o "$STAGE/solidmount-cli.exe" ./cmd/solidmount-cli
+          cp README.md LICENSE "$STAGE/"
+          (cd dist && zip -r -9 "solidmount-${TAG}-windows-arm64.zip" "solidmount-${TAG}-windows-arm64")
+
+          # --- Linux amd64 (static CGO_ENABLED=0 — glibc & musl/Alpine/OpenWrt) ---
+          STAGE="dist/solidmount-${TAG}-linux-amd64"
+          mkdir -p "$STAGE"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o "$STAGE/solidmount" ./cmd/solidmount-cli
+          cp README.md LICENSE "$STAGE/"
+          tar -C dist -czf "dist/solidmount-${TAG}-linux-amd64.tar.gz" "solidmount-${TAG}-linux-amd64"
+
+          # --- Linux arm64 / ARMv8 (static CGO_ENABLED=0 — glibc & musl/Alpine/OpenWrt) ---
+          STAGE="dist/solidmount-${TAG}-linux-arm64"
+          mkdir -p "$STAGE"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o "$STAGE/solidmount" ./cmd/solidmount-cli
+          cp README.md LICENSE "$STAGE/"
+          tar -C dist -czf "dist/solidmount-${TAG}-linux-arm64.tar.gz" "solidmount-${TAG}-linux-arm64"
+
+          # --- Linux armv7 (static CGO_ENABLED=0 — glibc & musl/Alpine/OpenWrt) ---
+          STAGE="dist/solidmount-${TAG}-linux-armv7"
+          mkdir -p "$STAGE"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags="-s -w" -o "$STAGE/solidmount" ./cmd/solidmount-cli
+          cp README.md LICENSE "$STAGE/"
+          tar -C dist -czf "dist/solidmount-${TAG}-linux-armv7.tar.gz" "solidmount-${TAG}-linux-armv7"
+
+          # --- Checksums ---
+          (cd dist && sha256sum *.zip *.tar.gz > SHA256SUMS.txt)
+          ls -lh dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt
+
+      - name: Upload assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

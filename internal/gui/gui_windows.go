@@ -4,6 +4,7 @@ package gui
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -183,6 +184,7 @@ var (
 	procShellExecuteW        = shell32.NewProc("ShellExecuteW")
 	procCoTaskMemFree        = ole32.NewProc("CoTaskMemFree")
 	procCoInitializeEx       = ole32.NewProc("CoInitializeEx")
+	procCoUninitialize       = ole32.NewProc("CoUninitialize")
 	procCoCreateInstance     = ole32.NewProc("CoCreateInstance")
 	procInitCommonControlsEx = comctl32.NewProc("InitCommonControlsEx")
 	procDwmSetWindowAttr     = dwmapi.NewProc("DwmSetWindowAttribute")
@@ -354,8 +356,14 @@ func HideConsole() {
 
 // Run launches the native Windows 10/11 SolidMount desktop GUI.
 func Run() error {
+	// Pin the UI goroutine to one OS thread so Win32 HWND ownership, GetMessageW,
+	// and COM STA (IFileOpenDialog) always run on the exact same OS thread.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	initDPIAndControls()
 	procCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED
+	defer procCoUninitialize.Call()
 
 	dark := isSystemDarkMode()
 	ui = &appState{
@@ -564,6 +572,9 @@ func wndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmCommand:
 		id := int(wParam & 0xFFFF)
 		code := int((wParam >> 16) & 0xFFFF)
+		if code != bnClicked {
+			return 0
+		}
 		switch id {
 		case idBrowseBtn:
 			if p := pickFolderModern(hwnd, "Select Solid Explorer encrypted (.sec) folder"); p != "" {
@@ -775,7 +786,7 @@ func (a *appState) buildControls(hwnd uintptr) {
 	a.applyControlTheme(a.clearLogBtn)
 
 	a.refreshDriverStatus()
-	a.appendLog("SolidMount v1.3.0 started")
+	a.appendLog("SolidMount v1.3.1 started")
 	if drv := winfsp.LocateDriver(); drv.Installed {
 		a.appendLog("WinFsp detected: %s", drv.DLLPath)
 	} else {
